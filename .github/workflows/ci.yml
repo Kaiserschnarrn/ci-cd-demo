@@ -10,7 +10,7 @@ on:
       run_hil:
         description: "Run the hardware-in-the-loop test on the self-hosted runner"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read

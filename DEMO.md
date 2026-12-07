@@ -70,7 +70,8 @@ The runner runs as your user, so it can access `/dev/cu.usbserial-140`. No
 
 1. **Actions → CI → Run workflow**.
 2. Branch: `main`.
-3. Tick **Run the hardware-in-the-loop test on the self-hosted runner**.
+3. Tick **Run the hardware-in-the-loop test on the self-hosted runner**
+   (it is pre-checked).
 4. **Run workflow**.
 
 What the audience sees:
