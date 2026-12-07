@@ -18,24 +18,26 @@ only one program can own the port.
 
 ## 1. Put the repository on GitHub
 
-The project is not a git repository yet. Create an **empty** repository on
-GitHub named `ci-cd-demo` (public is easiest for a demo; do **not** add a
-README, .gitignore or license), then:
+The local repository is already initialised, committed and has `origin` set to
+`git@github.com:Kaiserschnarrn/ci-cd-demo.git` (SSH authentication works). You
+only need to create the remote:
+
+1. Open <https://github.com/new>.
+2. Name: `ci-cd-demo`.
+3. **Public** is easiest for a demo. Do **not** add a README, .gitignore or
+   license — the local repo already has them.
+4. Create the repository, then push:
 
 ```bash
 cd "Präsi/ci-cd-demo"
-git init -b main
-git add .
-git commit -m "BlinkOps: CI/CD demo for embedded software"
-git remote add origin https://github.com/<your-user>/ci-cd-demo.git
 git push -u origin main
 ```
 
 The push triggers the pipeline. Open **Actions → CI** and watch
 `Unit tests`, `Build uno`, `Build nano`, `Static analysis` and `CI OK`.
 
-> If you have the GitHub CLI (`brew install gh`, `gh auth login`), this is
-> shorter: `gh repo create ci-cd-demo --public --source=. --remote=origin --push`.
+> With the GitHub CLI (`brew install gh`, `gh auth login`) the repository
+> creation is one command: `gh repo create ci-cd-demo --public --source=. --remote=origin --push`.
 
 ## 2. Register the Mac as a self-hosted runner
 
@@ -49,7 +51,7 @@ GitHub-hosted runners have no USB, so the HIL job must run here.
    ```bash
    mkdir -p ~/actions-runner && cd ~/actions-runner
    # ... download + extract the runner as shown by GitHub ...
-   ./config.sh --url https://github.com/<your-user>/ci-cd-demo --token <TOKEN> --labels arduino
+   ./config.sh --url https://github.com/Kaiserschnarrn/ci-cd-demo --token <TOKEN> --labels arduino
    ```
 
 4. Start it in the foreground and leave the terminal open:
