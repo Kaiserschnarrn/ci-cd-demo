@@ -95,12 +95,22 @@ git push origin v1.0.0
 **Releases** then contains `blinkops-v1.0.0.hex`, `.elf` and `SHA256SUMS`.
 The flashed firmware reports `version=v1.0.0`.
 
+For the live part, pre-create `v1.0.0` and push a fresh `v1.1.0` during the
+talk:
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+That gives you a second, visibly new Release without changing any code.
+
 ## 5. Pre-flight checklist (do this tonight or 30 minutes before)
 
 - [ ] Push `main` once and confirm all jobs are green.
 - [ ] Run the HIL job once so the runner workspace and PlatformIO cache are warm.
-- [ ] Push `v1.0.0` once and confirm the Release exists (delete and re-push
-      the tag if you want to repeat it live).
+- [ ] Push `v1.0.0` once and confirm the Release exists; keep `v1.1.0` for the
+      live demo.
 - [ ] Runner terminal is open, runner shows **Idle**.
 - [ ] `caffeinate` is active; laptop is on power.
 - [ ] Arduino Serial Monitor / any serial terminal is closed.
