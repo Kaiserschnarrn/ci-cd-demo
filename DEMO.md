@@ -1,0 +1,128 @@
+# Live demo runbook
+
+Everything here was verified on the Mac in `Präsi/` with the board on
+`/dev/cu.usbserial-140` (CH340 clone, VID:PID `1A86:7523`).
+
+## 0. What already works
+
+| Check | Command | Result |
+|-------|---------|--------|
+| Host tests | `pio test -e native` | 6/6 pass, < 1 s |
+| Uno build | `pio run -e uno` | Flash 15.0 %, RAM 18.9 % |
+| Flash board | `pio run -e uno -t upload` | 4,840 bytes written |
+| HIL smoke test | `python scripts/hil_test.py` | `HIL PASS` |
+
+The board resets when the serial port is opened, so the boot banner appears
+reliably. Keep the Arduino Serial Monitor closed while the HIL script runs —
+only one program can own the port.
+
+## 1. Put the repository on GitHub
+
+The project is not a git repository yet. Create an **empty** repository on
+GitHub named `ci-cd-demo` (public is easiest for a demo; do **not** add a
+README, .gitignore or license), then:
+
+```bash
+cd "Präsi/ci-cd-demo"
+git init -b main
+git add .
+git commit -m "BlinkOps: CI/CD demo for embedded software"
+git remote add origin https://github.com/<your-user>/ci-cd-demo.git
+git push -u origin main
+```
+
+The push triggers the pipeline. Open **Actions → CI** and watch
+`Unit tests`, `Build uno`, `Build nano`, `Static analysis` and `CI OK`.
+
+> If you have the GitHub CLI (`brew install gh`, `gh auth login`), this is
+> shorter: `gh repo create ci-cd-demo --public --source=. --remote=origin --push`.
+
+## 2. Register the Mac as a self-hosted runner
+
+GitHub-hosted runners have no USB, so the HIL job must run here.
+
+1. Repository → **Settings → Actions → Runners → New self-hosted runner**.
+2. Choose **macOS** and the architecture from `uname -m`
+   (`arm64` on Apple Silicon, `x64` on Intel).
+3. Run the commands GitHub shows. Use `arduino` as an extra label:
+
+   ```bash
+   mkdir -p ~/actions-runner && cd ~/actions-runner
+   # ... download + extract the runner as shown by GitHub ...
+   ./config.sh --url https://github.com/<your-user>/ci-cd-demo --token <TOKEN> --labels arduino
+   ```
+
+4. Start it in the foreground and leave the terminal open:
+
+   ```bash
+   cd ~/actions-runner
+   caffeinate -dimsu ./run.sh
+   ```
+
+   `caffeinate` prevents the Mac from sleeping during the demo.
+5. The runner must show **Idle** under Settings → Actions → Runners, with the
+   labels `self-hosted`, `macOS`, `ARM64`/`X64` and `arduino`.
+
+The runner runs as your user, so it can access `/dev/cu.usbserial-140`. No
+`sudo` or serial-group setup is needed on macOS.
+
+## 3. Trigger the HIL job (the live part)
+
+1. **Actions → CI → Run workflow**.
+2. Branch: `main`.
+3. Tick **Run the hardware-in-the-loop test on the self-hosted runner**.
+4. **Run workflow**.
+
+What the audience sees:
+
+- `Build uno` / `Build nano` on GitHub-hosted runners.
+- `HIL test (self-hosted, Arduino)` waiting, then picking up the Mac runner.
+- `pio device list` printing `/dev/cu.usbserial-140`.
+- `pio run -e uno -t upload` flashing the board.
+- `hil_test.py`: `BOOT`, `PING → PONG`, `MODE SOLID`, `MODE OFF`, `HIL PASS`.
+- The on-board LED changing between blinking, solid and off.
+
+## 4. Trigger the release job
+
+After the first green run, push a tag:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+**Releases** then contains `blinkops-v1.0.0.hex`, `.elf` and `SHA256SUMS`.
+The flashed firmware reports `version=v1.0.0`.
+
+## 5. Pre-flight checklist (do this tonight or 30 minutes before)
+
+- [ ] Push `main` once and confirm all jobs are green.
+- [ ] Run the HIL job once so the runner workspace and PlatformIO cache are warm.
+- [ ] Push `v1.0.0` once and confirm the Release exists (delete and re-push
+      the tag if you want to repeat it live).
+- [ ] Runner terminal is open, runner shows **Idle**.
+- [ ] `caffeinate` is active; laptop is on power.
+- [ ] Arduino Serial Monitor / any serial terminal is closed.
+- [ ] Board is plugged in, LED is blinking, D2 jumper/button is attached.
+- [ ] GitHub is logged in in the browser; Actions tab is open.
+- [ ] Fallback ready in a second terminal:
+
+      ```bash
+      cd "Präsi/ci-cd-demo"
+      ./scripts/demo_local.sh
+      ```
+
+- [ ] Optional: record a screen capture of a successful HIL run as the last
+      resort.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| HIL job stays queued | Runner is offline, or the `arduino` label is missing. |
+| `No Arduino-like serial port found` | Close the Serial Monitor; check `pio device list`. |
+| `Permission denied` on `/dev/cu.*` | Run the runner as your user, not as a service under another account. |
+| `pio: command not found` | The workflow adds `/opt/homebrew/bin` and uses a venv; re-run the job. |
+| `externally-managed-environment` from pip | The workflow uses `.venv-runner`; do not install into Homebrew Python. |
+| Board does not reset / no `BOOT` line | Replug the board; CH340 clones sometimes need a second open. |
+| Runner cannot check out | Make sure the repo is public, or configure credentials for the runner. |

@@ -1,0 +1,271 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_hil:
+        description: "Run the hardware-in-the-loop test on the self-hosted runner"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Fast feedback: pure logic is tested on the host, not on the board.
+  # ---------------------------------------------------------------------------
+  unit-tests:
+    name: Unit tests (native)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: python -m pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: pio test -e native 2>&1 | tee unit-tests.log
+
+      - name: Publish test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-log
+          path: unit-tests.log
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 2. Build every supported target.  A matrix makes "works on my board"
+  #    visible for all boards, not just the one on the developer's desk.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [uno, nano]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: python -m pip install -r requirements.txt
+
+      - name: Build firmware
+        run: pio run -e ${{ matrix.env }} 2>&1 | tee build-${{ matrix.env }}.log
+
+      - name: Enforce flash/RAM budget
+        run: |
+          python scripts/size_report.py \
+            --input build-${{ matrix.env }}.log \
+            --env ${{ matrix.env }} \
+            --flash-budget 85 \
+            --ram-budget 75
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.env }}
+          path: |
+            .pio/build/${{ matrix.env }}/*.hex
+            .pio/build/${{ matrix.env }}/*.elf
+            build-${{ matrix.env }}.log
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 3. Static analysis.  This is cheap and catches the boring defects before a
+  #    human or a board ever sees them.
+  # ---------------------------------------------------------------------------
+  static-analysis:
+    name: Static analysis (cppcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cppcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cppcheck
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: python -m pip install -r requirements.txt
+
+      - name: Run cppcheck through PlatformIO
+        run: pio check -e uno --skip-packages --fail-on-defect=high
+
+  # ---------------------------------------------------------------------------
+  # 4. Optional hardware-in-the-loop job.  It runs on a self-hosted runner
+  #    with an Arduino attached, because GitHub-hosted runners have no USB.
+  # ---------------------------------------------------------------------------
+  hardware-test:
+    name: HIL test (self-hosted, Arduino)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_hil
+    needs: build
+    runs-on: [self-hosted, arduino]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: |
+          # A self-hosted runner started as a service does not inherit the
+          # interactive shell's PATH, so make Homebrew visible explicitly.
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+          # Install into a project-local venv.  Homebrew Python refuses
+          # system-wide pip installs (PEP 668), and a venv keeps the runner's
+          # Python clean.
+          rm -rf .venv-runner
+          python3 -m venv .venv-runner
+          . .venv-runner/bin/activate
+          python -m pip install --disable-pip-version-check -q -r requirements.txt
+          echo "$PWD/.venv-runner/bin" >> "$GITHUB_PATH"
+          pio --version
+
+      - name: Show detected board
+        run: pio device list
+
+      - name: Flash the board
+        run: pio run -e uno -t upload
+
+      - name: Run HIL smoke test
+        run: python scripts/hil_test.py --timeout 30
+
+  # ---------------------------------------------------------------------------
+  # 5. A tag is a release.  Build once, version the binary, checksum it and
+  #    attach it to a GitHub Release.  Nothing is rebuilt by hand.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Release firmware
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [unit-tests, build, static-analysis]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: python -m pip install -r requirements.txt
+
+      - name: Stamp the version into the firmware
+        run: |
+          printf '#pragma once\n#define FW_VERSION "%s"\n' "${GITHUB_REF_NAME}" \
+            > src/fw_version.h
+          cat src/fw_version.h
+
+      - name: Build release firmware
+        run: pio run -e uno
+
+      - name: Package firmware
+        run: |
+          mkdir -p dist
+          cp .pio/build/uno/firmware.hex "dist/blinkops-${GITHUB_REF_NAME}.hex"
+          cp .pio/build/uno/firmware.elf "dist/blinkops-${GITHUB_REF_NAME}.elf"
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  # ---------------------------------------------------------------------------
+  # 6. One required status check for branch protection, even though the
+  #    workflow has several jobs and a matrix.
+  # ---------------------------------------------------------------------------
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [unit-tests, build, static-analysis]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required jobs passed
+        run: |
+          echo "unit-tests:      ${{ needs.unit-tests.result }}"
+          echo "build:           ${{ needs.build.result }}"
+          echo "static-analysis: ${{ needs.static-analysis.result }}"
+
+          test "${{ needs.unit-tests.result }}" = "success"
+          test "${{ needs.build.result }}" = "success"
+          test "${{ needs.static-analysis.result }}" = "success"

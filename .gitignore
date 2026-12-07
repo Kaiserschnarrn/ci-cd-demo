@@ -1,0 +1,7 @@
+.pio/
+.venv/
+.venv-runner/
+dist/
+__pycache__/
+*.log
+.DS_Store
