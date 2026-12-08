@@ -89,6 +89,36 @@ What the audience sees:
 - `hil_test.py`: `BOOT`, `PING → PONG`, `MODE SOLID`, `MODE OFF`, `HIL PASS`.
 - The on-board LED changing between blinking, solid and off.
 
+### Make the flash visible
+
+A flash of the *same* firmware is invisible: the board already runs it, so the
+LED behaves exactly as before. Before the HIL run, put the board into a
+different state so the audience can see the change:
+
+1. Put the board into a different state, e.g. LED off:
+
+   ```bash
+   cd "Präsi/ci-cd-demo"
+   .venv/bin/python scripts/set_mode.py OFF
+   ```
+
+2. Start the HIL workflow.
+3. The job flashes the board and ends with `MODE BLINK` — the LED starts
+   blinking.
+
+Or run the HIL job on a tag instead of `main` (select the tag in the
+**Run workflow** dropdown). The HIL job stamps the tag into `src/fw_version.h`,
+so the log shows `BOOT version=v1.1.0` and the test asserts that version. That
+is stronger evidence than the LED alone.
+
+Quick local check that the board really runs the firmware:
+
+```bash
+cd ~/actions-runner/_work/ci-cd-demo/ci-cd-demo
+. .venv-runner/bin/activate
+python scripts/hil_test.py
+```
+
 ## 4. Trigger the release job
 
 After the first green run, push a tag:
@@ -99,7 +129,8 @@ git push origin v1.0.0
 ```
 
 **Releases** then contains `blinkops-v1.0.0.hex`, `.elf` and `SHA256SUMS`.
-The flashed firmware reports `version=v1.0.0`.
+The release job does **not** flash the board; it publishes the artifact. To
+flash the tagged version, run the HIL job on the tag (see above).
 
 For the live part, pre-create `v1.0.0` and push a fresh `v1.1.0` during the
 talk:

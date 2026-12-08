@@ -187,11 +187,24 @@ jobs:
       - name: Show detected board
         run: pio device list
 
+      - name: Stamp version for tag runs
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          printf '#pragma once\n#define FW_VERSION "%s"\n' "$GITHUB_REF_NAME" \
+            > src/fw_version.h
+          cat src/fw_version.h
+
       - name: Flash the board
         run: pio run -e uno -t upload
 
       - name: Run HIL smoke test
-        run: python scripts/hil_test.py --timeout 30
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            python scripts/hil_test.py --timeout 30 \
+              --expect-version "$GITHUB_REF_NAME"
+          else
+            python scripts/hil_test.py --timeout 30
+          fi
 
   # ---------------------------------------------------------------------------
   # 5. A tag is a release.  Build once, version the binary, checksum it and
