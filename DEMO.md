@@ -46,7 +46,11 @@ GitHub-hosted runners have no USB, so the HIL job must run here.
 1. Repository → **Settings → Actions → Runners → New self-hosted runner**.
 2. Choose **macOS** and the architecture from `uname -m`
    (`arm64` on Apple Silicon, `x64` on Intel).
-3. Run the commands GitHub shows. Use `arduino` as an extra label:
+3. Run the commands GitHub shows **in `~/actions-runner`**. Do not install the
+   runner inside `Präsi/`: the workspace path then contains
+   `Elements of Professional Embedded Software Development`, and the runner's
+   shell cannot handle the spaces (`/bin/bash: .../Elements: No such file`).
+   Use `arduino` as an extra label:
 
    ```bash
    mkdir -p ~/actions-runner && cd ~/actions-runner
@@ -136,6 +140,7 @@ That gives you a second, visibly new Release without changing any code.
 | `No Arduino-like serial port found` | Close the Serial Monitor; check `pio device list`. |
 | `Permission denied` on `/dev/cu.*` | Run the runner as your user, not as a service under another account. |
 | `pio: command not found` | The workflow adds `/opt/homebrew/bin` and uses a venv; re-run the job. |
+| `/bin/bash: .../Elements: No such file or directory` | The runner lives in a path with spaces. Move it to `~/actions-runner` (see above). |
 | `externally-managed-environment` from pip | The workflow uses `.venv-runner`; do not install into Homebrew Python. |
 | Board does not reset / no `BOOT` line | Replug the board; CH340 clones sometimes need a second open. |
 | Runner cannot check out | Make sure the repo is public, or configure credentials for the runner. |
