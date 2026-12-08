@@ -57,7 +57,7 @@ jobs:
 
       - name: Publish test log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-log
           path: unit-tests.log
@@ -108,7 +108,7 @@ jobs:
             --ram-budget 75
 
       - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.env }}
           path: |
